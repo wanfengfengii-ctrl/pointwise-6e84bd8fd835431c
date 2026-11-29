@@ -1,6 +1,8 @@
 from drawing.edits import DrawingEdit, edit_drawing
 from drawing.importer import import_drawing
+from drawing.bands import lead_total, fraction_text
 from drawing.nodes import Node
+from drawing.splicing import splice_drawing
 from drawing.store import DrawingStore
 from junctions.history import JunctionStore
 from junctions.merges import merge_junctions
@@ -19,7 +21,8 @@ def import_form(drawing='', base=None):
 
 def drawing_content(revision):
     points = ''.join(f'<li>{text(node.id)} · {text(node.name)}</li>' for node in revision.nodes)
-    leads = ''.join(f'<li>{text(lead.id)} · {text(lead.name)} · {text(lead.start)} → {text(lead.end)}</li>'
+    leads = ''.join(f'<li>{text(lead.id)} · {text(lead.name)} · {text(lead.start)} → {text(lead.end)}'
+                    f' · 整长 {text(fraction_text(lead_total(lead)))}</li>'
                     for lead in revision.leads)
     return (f'<p id="revision" data-revision="{revision.number}">展图 {text(revision.drawing)}，'
             f'版 {revision.number}，{text(revision.source)}</p>'
@@ -50,6 +53,13 @@ def show_editor(db, fields, status=200):
     edit = ('<label>编辑命令 JSON <textarea name="command" required '
             'placeholder=\'{"op":"title","title":"新入口"}\'></textarea></label>')
     content += f'<h2>编辑现图</h2>{form("/edit", identity + edit + "<button>保存编辑</button>")}'
+    if current.leads:
+        options = [(lead.id, f'{lead.id} · {lead.name}') for lead in current.leads]
+        splice = select_field('lead', '换带引线', options)
+        splice += input_field('start', '切段起点（沿线端 0→1）', '0')
+        splice += input_field('end', '切段终点（沿线端 0→1）', '1')
+        splice += input_field('length', '新带长度（原整长为 1）')
+        content += f'<h2>局部换带</h2>{form("/splice", identity + splice + "<button>换带</button>")}'
     change = JunctionStore(db).active_change(drawing)
     if change:
         proof = link(f'打开撤并校样 #{change.number}', '/proof', drawing=drawing, change=change.number)
@@ -81,4 +91,16 @@ def submit_merge(db, fields):
     drawing = required(fields, 'drawing')
     junction = Node(required(fields, 'junction'), required(fields, 'name'))
     merge_junctions(db, drawing, number(fields, 'base'), required(fields, 'left'), required(fields, 'right'), junction)
+    return show_editor(db, {'drawing': drawing}, 201)
+
+
+def submit_splice(db, fields):
+    from drawing.bands import parse_fraction
+    drawing = required(fields, 'drawing')
+    base = number(fields, 'base')
+    lead_id = required(fields, 'lead')
+    start = parse_fraction(fields.get('start'), '切段起点')
+    end = parse_fraction(fields.get('end'), '切段终点')
+    length = parse_fraction(fields.get('length'), '新带长度')
+    splice_drawing(db, drawing, base, lead_id, start, end, length)
     return show_editor(db, {'drawing': drawing}, 201)

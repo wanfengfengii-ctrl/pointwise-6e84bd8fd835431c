@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 
+from drawing.bands import initial_bands
 from drawing.nodes import required_text
 
 
@@ -24,11 +25,16 @@ class Lead:
     start: str
     end: str
     born: int
+    bands: tuple = ()
 
     def __post_init__(self):
         required_text(self.name, '引线名称')
         required_text(self.start, '引线端点')
         required_text(self.end, '引线端点')
+        if not isinstance(self.bands, tuple):
+            raise ValueError('引线带料须为有序序列')
+        if not self.bands:
+            object.__setattr__(self, 'bands', initial_bands())
         self.ref(0)
 
     def ref(self, side):

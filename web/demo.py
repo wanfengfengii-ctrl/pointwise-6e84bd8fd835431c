@@ -9,6 +9,9 @@ from specimens.archive import SampleArchive
 from web.proofing import open_proof
 
 
+SAMPLES_DIR = Path(__file__).resolve().parent.parent / 'samples'
+
+
 def connection_pairs(assignment):
     return {f'{endpoint.lead}[{endpoint.side}]': node for endpoint, node in assignment}
 
@@ -65,3 +68,61 @@ def run_demo(initialize, connect, dispatch):
                         'oracle': '两个线端分别试 A/ B，手算排除 A/A 与 B/B；试样须采用第二套。'}
             print(f'试样 #{sample.number}，{sample.revision.title}，p[0] 接 B，q[0] 接 A。')
             print('POINTWISE_SCENARIO ' + json.dumps(evidence, ensure_ascii=False, separators=(',', ':')))
+            band_evidence = run_band_demo(dispatch, db)
+            print('POINTWISE_BANDS ' + json.dumps(band_evidence, ensure_ascii=False, separators=(',', ':')))
+
+
+def run_band_demo(dispatch, db):
+    """Splice a lead twice and show the surviving measured pieces per step."""
+    from drawing.bands import fraction_text
+    from inspection.measurements import MeasurementStore, coverage_gaps, project_fragments
+    from inspection.routes import trace_route
+
+    drawing = 'band'
+    document = (SAMPLES_DIR / 'band-roundtrip.json').read_text(encoding='utf-8')
+    imported = dispatch(db, 'POST', '/import', {'drawing': drawing, 'document': document})
+    if imported.status != 201:
+        raise RuntimeError(f'导入往返样图失败 HTTP {imported.status}')
+
+    def post(path, **fields):
+        result = dispatch(db, 'POST', path, dict(fields, drawing=drawing))
+        if result.status != 201:
+            raise RuntimeError(f'{path} 未完成，HTTP {result.status}')
+        return result
+
+    def measured(revision, step, start, end, source):
+        post('/measure', revision=str(revision), route='R', step=str(step), start=start, end=end, source=source)
+        rows = MeasurementStore(db).list_for_drawing(drawing)
+        return rows[-1].number
+
+    first = measured(1, 1, '1/8', '3/4', '换带前上午实测')
+    post('/splice', base='1', lead='r', start='1/4', end='1/2', length='1/2')
+    second = measured(2, 1, '1/5', '2/5', '新带左段实测')
+    post('/splice', base='2', lead='r', start='2/5', end='4/5', length='1/5')
+
+    revision = DrawingStore(db).current(drawing)
+    measurements = MeasurementStore(db).list_for_drawing(drawing)
+    trace = trace_route(revision, revision.route_map()['R'])
+    steps = []
+    for step in trace.steps:
+        lead = revision.lead_map()[step.lead]
+        covered = project_fragments(lead, step.entry.side, measurements)
+        steps.append({'step': step.position, 'entry_side': step.entry.side,
+                      'covered': [[fraction_text(f.start), fraction_text(f.end), f.report] for f in covered],
+                      'gaps': [[fraction_text(a), fraction_text(b)] for a, b in coverage_gaps(covered)]})
+    expected = [{'step': 1, 'entry_side': 0,
+                 'covered': [['1/8', '1/4', first], ['1/4', '1/2', second]],
+                 'gaps': [['0', '1/8'], ['1/2', '1']]},
+                {'step': 2, 'entry_side': 1,
+                 'covered': [['1/2', '3/4', second], ['3/4', '7/8', first]],
+                 'gaps': [['0', '1/2'], ['7/8', '1']]}]
+    if steps != expected:
+        raise RuntimeError(f'换带后往返覆盖与手算不符 {steps}')
+    for number in (first, second):
+        if dispatch(db, 'GET', '/measure', {'number': str(number)}).status != 200:
+            raise RuntimeError('按报告号重开后取不回实测')
+    print(f'往返换带：第 3 版正向覆测 {expected[0]["covered"]}，回向覆测 {expected[1]["covered"]}。')
+    return {'case_id': 'band-roundtrip', 'input': {'drawing': drawing, 'route': 'R', 'splices': 2},
+            'expected': expected, 'actual': steps,
+            'code_paths': ['drawing/bands.py', 'drawing/splicing.py', 'inspection/measurements.py'],
+            'oracle': '按材料身份投影旧测，新带只认本身实测；往返两步各自从进入端起算。'}

@@ -6,20 +6,22 @@ from urllib.parse import parse_qs, urlsplit
 
 from drawing.importer import seed_demo_drawing
 from drawing.store import Conflict, DrawingStore, transaction
+from inspection.measurements import MeasurementStore
 from inspection.observations import ObservationStore
 from junctions.history import JunctionStore
 from specimens.archive import SampleArchive
-from web.editor import show_editor, submit_edit, submit_import, submit_merge
-from web.inspection import show_inspection, submit_observation
+from web.editor import show_editor, submit_edit, submit_import, submit_merge, submit_splice
+from web.inspection import show_inspection, show_measurement, submit_measurement, submit_observation
 from web.proofing import show_proof, submit_confirmation
 from web.specimen import show_sample, submit_issue
 from web.views import page, text
 
 
 GET_ROUTES = {'/': show_editor, '/drawing': show_editor, '/inspect': show_inspection,
-              '/proof': show_proof, '/sample': show_sample}
+              '/proof': show_proof, '/sample': show_sample, '/measure': show_measurement}
 POST_ROUTES = {'/import': submit_import, '/edit': submit_edit, '/merge': submit_merge,
-               '/observe': submit_observation, '/confirm': submit_confirmation, '/issue': submit_issue}
+               '/splice': submit_splice, '/observe': submit_observation,
+               '/measure': submit_measurement, '/confirm': submit_confirmation, '/issue': submit_issue}
 
 
 def connect(path):
@@ -30,7 +32,8 @@ def connect(path):
 
 def initialize_database(path, *, seed=True):
     with closing(connect(path)) as db, transaction(db):
-        for store in (DrawingStore(db), ObservationStore(db), JunctionStore(db), SampleArchive(db)):
+        for store in (DrawingStore(db), ObservationStore(db), JunctionStore(db), SampleArchive(db),
+                      MeasurementStore(db)):
             store.initialize()
         if seed:
             seed_demo_drawing(db)

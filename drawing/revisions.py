@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 
+from drawing.bands import band_from_record, band_to_record
 from drawing.leads import Lead, index_leads
 from drawing.nodes import Node, index_nodes, required_text
 
@@ -63,18 +64,34 @@ def build_revision(drawing, number, title, nodes, leads, routes, source):
 
 
 def revision_to_record(revision):
-    record = asdict(revision)
-    record['nodes'] = list(record['nodes'])
-    record['leads'] = list(record['leads'])
-    record['routes'] = [dict(route, leads=list(route['leads'])) for route in record['routes']]
-    return record
+    return {
+        'drawing': revision.drawing,
+        'number': revision.number,
+        'title': revision.title,
+        'nodes': [asdict(node) for node in revision.nodes],
+        'leads': [{'id': lead.id, 'name': lead.name, 'start': lead.start, 'end': lead.end,
+                   'born': lead.born, 'bands': [band_to_record(band) for band in lead.bands]}
+                  for lead in revision.leads],
+        'routes': [{'id': route.id, 'name': route.name, 'start': route.start,
+                    'leads': list(route.leads)} for route in revision.routes],
+        'source': revision.source,
+    }
 
 
 def revision_from_record(record):
+    leads = []
+    for lead in record['leads']:
+        lead = dict(lead)
+        bands = lead.pop('bands', None)
+        if bands is None:
+            # Legacy records predate band bookkeeping; keep one deterministic band.
+            bands = [{'born': f"{record['drawing']}:{record['number']}:{lead['id']}",
+                      'start': '0', 'end': '1'}]
+        leads.append(Lead(bands=tuple(band_from_record(band) for band in bands), **lead))
     return build_revision(
         record['drawing'], record['number'], record['title'],
         (Node(**node) for node in record['nodes']),
-        (Lead(**lead) for lead in record['leads']),
+        leads,
         (NamedRoute(route['id'], route['name'], route['start'], tuple(route['leads']))
          for route in record['routes']),
         record['source'],
