@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "kind": "web",
+  "setup": [],
+  "start": ["python3", "-B", "-c", "import sys\nfrom web.server import main\nif sys.argv[1] != \"127.0.0.1\":\n    raise SystemExit(\"工作台仅监听 127.0.0.1\")\nmain([\"--port\", sys.argv[2]])", "${POINTWISE_HOST}", "${POINTWISE_PORT}"],
+  "readiness_path": "/",
+  "verify": ["python3", "-B", "check_project.py"],
+  "demo": ["python3", "-B", "-m", "web.server", "--demo"]
+}

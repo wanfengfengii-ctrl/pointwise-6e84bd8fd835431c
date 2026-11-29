@@ -1,0 +1,14 @@
+{
+  "title": "东廊往返触读",
+  "nodes": [
+    {"id": "A", "name": "东廊入口"},
+    {"id": "X", "name": "回转台"},
+    {"id": "B", "name": "备用接点"}
+  ],
+  "leads": [
+    {"id": "r", "name": "往返引线", "start": "A", "end": "X"}
+  ],
+  "routes": [
+    {"id": "R", "name": "往返试走", "start": "A", "leads": ["r", "r"]}
+  ]
+}
